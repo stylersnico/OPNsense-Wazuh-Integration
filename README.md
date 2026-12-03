@@ -4,7 +4,7 @@ The goal of this project is to ship [OPNsense](https://opnsense.org/) logs into 
 
 * Syslog listener block for the Wazuh manager (UDP 514, restricted to the firewall IP)
 * Firewall (`filterlog`) and `sshd` lines decoded by the stock Wazuh ruleset, no extra work needed
-* Custom decoder and rules for web GUI logins (failed, successful, brute force)
+* Custom decoder and rules for web GUI logins (failed, successful, brute force from one address or on one account)
 * Rule 87702 (repeated blocks from one source) lowered from level 10 to 6, so internet scanners hitting the WAN show on the dashboard without mailing you every few minutes
 
 ## Related repositories
@@ -43,7 +43,10 @@ rules/
 | `sshd` brute force | stock `sshd` decoder | 5712, 5763... | 10 | yes |
 | Web GUI login failed | `opnsense-audit-login` | 100601 | 5 | no |
 | Web GUI login successful | `opnsense-audit-login` | 100602 | 3 | no |
-| 5 failed web GUI logins in 5 min from one IP | `opnsense-audit-login` | 100603 | 10 | yes |
+| 5 failed web GUI logins in 5 min from one IP | `opnsense-audit-login` | 100603 | 10 | yes, always |
+| 10 failed web GUI logins in 1 h on one account, from any IP | `opnsense-audit-login` | 100604 | 10 | yes, always |
+
+100603 and 100604 carry `alert_by_email`: they are mailed even if `email_alert_level` is set above 10 to cut noise.
 
 Everything else OPNsense sends (`configd.py`, `dhcpd`, `unbound`...) is received and dropped unless a stock Wazuh rule matches it. Logs are not archived (`logall` stays off), so a busy firewall costs almost nothing on the indexer.
 
@@ -63,7 +66,7 @@ chown wazuh:wazuh /var/ossec/etc/decoders/opnsense_decoders.xml /var/ossec/etc/r
 chmod 660 /var/ossec/etc/decoders/opnsense_decoders.xml /var/ossec/etc/rules/opnsense_rules.xml
 ```
 
-> :warning: **Rule IDs 100600-100603 are custom-range placeholders.** If you already have other local rules in that range, renumber before deploying - `wazuh-analysisd` will refuse to start on a collision.
+> :warning: **Rule IDs 100600-100604 are custom-range placeholders.** If you already have other local rules in that range, renumber before deploying - `wazuh-analysisd` will refuse to start on a collision.
 
 Check the configuration, then restart the manager:
 ```bash
@@ -126,8 +129,13 @@ Then test for real: a wrong password on the OPNsense web GUI must show up in *Th
 
 --------
 
+## Security audit
+
+See [SECURITY-AUDIT.md](SECURITY-AUDIT.md): the findings fixed after a review of this integration, with the attack each one allowed and how the fix was checked.
+
 ## Known gotchas
 
+* **The user name comes before the address in web GUI login lines.** It is whatever was typed in the login form, so the decoder reads the address at the end of the line: a user name such as `x' from 10.9.9.7 '` cannot supply `srcip`.
 * **Wazuh takes one protocol per syslog listener.** `<protocol>udp,tcp</protocol>` is accepted by the config check but only TCP ends up listening. Stay on UDP, or declare a second `<remote>` block on another port for TCP.
 * **RFC5424 must stay off on OPNsense.** With it, the program name is not parsed and none of the decoders match.
 * **The web GUI decoder is a child of the stock `solaris_bsm` decoder.** Wazuh's Solaris BSM decoder claims every message whose program is `audit`, which is what OPNsense uses for its web GUI log. A standalone decoder never gets a chance, so this one is attached to `solaris_bsm` and rules start from its parent rule `6100`.
