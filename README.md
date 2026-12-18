@@ -7,6 +7,15 @@ The goal of this project is to ship [OPNsense](https://opnsense.org/) logs into 
 * Custom decoder and rules for web GUI logins (failed, successful, brute force from one address or on one account)
 * Rule 87702 (repeated blocks from one source) lowered from level 10 to 6, so internet scanners hitting the WAN show on the dashboard without mailing you every few minutes
 
+## Wazuh 5.0
+
+This repository is the **Wazuh 4.x** version. What changes on a Wazuh 5.0 server (mine was migrated in place from 4.14 in December 2026; the 5.0 pieces are in [Wazuh-Antimalware-Stack](https://github.com/stylersnico/Wazuh-Antimalware-Stack)):
+
+- **No syslog listener in 5.0.** rsyslog receives UDP 514 from the firewall's address only and writes `/var/log/netdev/opnsense.log`, which the server's own 5.0 agent reads (`rsyslog-netdev.conf.j2`, `wazuh_netdev_devices`).
+- **The stock pfSense/OPNsense firewall decoder expects RFC 5424**, not the traditional syslog format rsyslog writes by default, and a line no decoder handles is not indexed. `filterlog` lines therefore go to their own file in RFC 5424; the `pass` lines can be left out (half the volume, no rule uses them).
+- **Web GUI logins**: decoder and rules 100601-100602 are rebuilt by `wazuh-manual-build.py` (their 4.x parent rule is gone). The brute force rules 100603-100604, and the lowered 87702, are OpenSearch Alerting monitors, since 5.0 has no frequency rules; 100603 and 100604 still mail, 87702 does not.
+
+
 ## Related repositories
 
 | Repo | Why |
